@@ -1,0 +1,53 @@
+    // استبدل دالة cancelBooking القديمه كامله بهذي (من @Transactional الي فوقها الى القوس الي يقفلها)
+
+    @Transactional
+    public Booking cancelBooking(Long bookingId, Long userId) {
+        Optional<Booking> optionalBooking = bookingRepository.findById(bookingId);
+        if (optionalBooking.isEmpty()) {
+            throw new RuntimeException("الحجز غير موجود");
+        }
+        Booking booking = optionalBooking.get();
+
+        // يلغي الحجز صاحبه، او الدكتور اذا كان الموعد عنده في الساعات المكتبيه
+        boolean isOwner = booking.getUser().getUserId().equals(userId);
+        boolean isFacultyOfBooking = booking.getFacultyMember() != null
+                && booking.getFacultyMember().getUser().getUserId().equals(userId);
+
+        // نتاكد ان الحجز يخصه قبل اي فحص ثاني، عشان ما يعرف حالة حجوزات غيره من رسايل الخطأ
+        if (!isOwner && !isFacultyOfBooking) {
+            throw new RuntimeException("لا يمكنك الغاء حجز غيرك");
+        }
+        if (booking.isStatus().equals(false)) {
+            throw new RuntimeException("الحجز ملغى");
+        }
+        if (booking.getDate() != null && booking.getDate().isBefore(LocalDate.now())) {
+            throw new RuntimeException("لا يمكن إلغاء حجز منتهٍ.");
+        }
+
+        // الحجز المعروض للتبادل ما ينلغى، لانه لو انلغى ياخذ المكافأة ويسترد فلوسه بعد، ويربح ببلاش
+        if (Boolean.TRUE.equals(booking.getShared())) {
+            throw new RuntimeException("لا يمكن إلغاء حجز معروض للتبادل.");
+        }
+
+        // الاسترداد بس للحجوزات الي فيها دفع، القاعات والساعات المكتبيه مجانيه فما فيها شي يسترد
+        if (booking.getCost() != null && booking.getCost() > 0) {
+            // المبلغ يرجع لصاحب الحجز دايماً، مو للي ضغط الغاء
+            Long ownerId = booking.getUser().getUserId();
+            boolean isRefunded = walletService.refundBalance(ownerId, booking.getCost());
+            if (!isRefunded) {
+                throw new RuntimeException("تعذّر استرداد المبلغ.");
+            }
+
+            // اذا كانت حصة تدريس نسحب المبلغ من المدرس بعد، واذا رصيده ما يكفي ترمي throw وتنلغى كل التغييرات حتى استرداد الطالب
+            if (booking.getTutor() != null) {
+                boolean isReversed = walletService.reverseTutorEarnings(
+                        booking.getTutor().getUser().getUserId(), booking.getCost());
+                if (!isReversed) {
+                    throw new RuntimeException("تعذّر إلغاء الحصة: رصيد المدرّس لا يكفي لإرجاع المبلغ. تواصل مع الإدارة.");
+                }
+            }
+
+        }
+        booking.setStatus(false);
+        return bookingRepository.save(booking);
+    }
