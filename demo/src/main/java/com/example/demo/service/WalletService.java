@@ -45,14 +45,21 @@ public class WalletService {
     }
 
 
+    private static double round2(double value) {
+        return Math.round(value * 100.0) / 100.0;
+    }
+
     public boolean addBalance(Long userId, Double amount) {
+        if (amount == null || amount <= 0) {
+            return false;
+        }
         Optional<Wallet> optionalWallet = walletRepository.findByUser_UserId(userId);
 
         if (optionalWallet.isPresent()) {
             Wallet wallet = optionalWallet.get();
-            wallet.setBalance(wallet.getBalance() + amount);
+            wallet.setBalance(round2(wallet.getBalance() + amount));
             walletRepository.save(wallet);
-            Transaction transaction = new Transaction(wallet, LocalDateTime.now(), "شحن رصيد يدوي بواسطة قسم المالية", "إيداع", amount);
+            Transaction transaction = new Transaction(wallet, LocalDateTime.now(), "شحن رصيد يدوي بواسطة قسم المالية", "إيداع", round2(amount));
             transactionRepository.save(transaction);
             return true;
         }
@@ -60,13 +67,16 @@ public class WalletService {
     }
 
     public boolean deductBalance(Long userId, Double amount) {
+        if (amount == null || amount <= 0) {
+            return false;
+        }
         Optional<Wallet> optionalWallet = walletRepository.findByUser_UserId(userId);
         if (optionalWallet.isPresent()) {
             Wallet wallet = optionalWallet.get();
             if (wallet.getBalance() >= amount) {
-                wallet.setBalance(wallet.getBalance() - amount);
+                wallet.setBalance(round2(wallet.getBalance() - amount));
                 walletRepository.save(wallet);
-                Transaction transaction = new Transaction(wallet, LocalDateTime.now(), "عملية خصم لحجز خدمة", "خصم", amount);
+                Transaction transaction = new Transaction(wallet, LocalDateTime.now(), "عملية خصم لحجز خدمة", "خصم", round2(amount));
                 transactionRepository.save(transaction);
                 return true;
             } else {
@@ -96,13 +106,16 @@ public class WalletService {
 
 
     public boolean refundBalance(Long userId, Double amount) {
+        if (amount == null || amount <= 0) {
+            return false;
+        }
         Optional<Wallet> optionalWallet = walletRepository.findByUser_UserId(userId);
 
         if (optionalWallet.isPresent()) {
             Wallet wallet = optionalWallet.get();
-            wallet.setBalance(wallet.getBalance() + amount);
+            wallet.setBalance(round2(wallet.getBalance() + amount));
             walletRepository.save(wallet);
-            Transaction transaction = new Transaction(wallet, LocalDateTime.now(), "استرداد الغاء حجز", "استرداد", amount);
+            Transaction transaction = new Transaction(wallet, LocalDateTime.now(), "استرداد الغاء حجز", "استرداد", round2(amount));
             transactionRepository.save(transaction);
             return true;
         }
@@ -110,13 +123,16 @@ public class WalletService {
     }
 
     public boolean creditTutorEarnings(Long userId, Double amount) {
+        if (amount == null || amount <= 0) {
+            return false;
+        }
         Optional<Wallet> optionalWallet = walletRepository.findByUser_UserId(userId);
 
         if (optionalWallet.isPresent()) {
             Wallet wallet = optionalWallet.get();
-            wallet.setBalance(wallet.getBalance() + amount);
+            wallet.setBalance(round2(wallet.getBalance() + amount));
             walletRepository.save(wallet);
-            Transaction transaction = new Transaction(wallet, LocalDateTime.now(), "أرباح حصة تقوية", "أرباح", amount);
+            Transaction transaction = new Transaction(wallet, LocalDateTime.now(), "أرباح حصة تقوية", "أرباح", round2(amount));
             transactionRepository.save(transaction);
             return true;
         }
@@ -124,14 +140,17 @@ public class WalletService {
     }
 
     public boolean reverseTutorEarnings(Long userId, Double amount) {
+        if (amount == null || amount <= 0) {
+            return false;
+        }
         Optional<Wallet> optionalWallet = walletRepository.findByUser_UserId(userId);
 
         if (optionalWallet.isPresent()) {
             Wallet wallet = optionalWallet.get();
             if (wallet.getBalance() >= amount) {
-                wallet.setBalance(wallet.getBalance() - amount);
+                wallet.setBalance(round2(wallet.getBalance() - amount));
                 walletRepository.save(wallet);
-                Transaction transaction = new Transaction(wallet, LocalDateTime.now(), "إلغاء أرباح حصة ملغاة", "خصم", amount);
+                Transaction transaction = new Transaction(wallet, LocalDateTime.now(), "إلغاء أرباح حصة ملغاة", "خصم", round2(amount));
                 transactionRepository.save(transaction);
                 return true;
             }
@@ -140,13 +159,16 @@ public class WalletService {
     }
 
     public boolean payTuition(Long userId, Double amount) {
+        if (amount == null || amount <= 0) {
+            return false;
+        }
         Optional<Wallet> optionalWallet = walletRepository.findByUser_UserId(userId);
         if (optionalWallet.isPresent()) {
             Wallet wallet = optionalWallet.get();
             if (wallet.getBalance() >= amount) {
-                wallet.setBalance(wallet.getBalance() - amount);
+                wallet.setBalance(round2(wallet.getBalance() - amount));
                 walletRepository.save(wallet);
-                Transaction transaction = new Transaction(wallet, LocalDateTime.now(), "عملية خصم لسداد رسوم الجامعه", "خصم", amount);
+                Transaction transaction = new Transaction(wallet, LocalDateTime.now(), "عملية خصم لسداد رسوم الجامعه", "خصم", round2(amount));
                 transactionRepository.save(transaction);
                 return true;
             } else {
@@ -158,13 +180,16 @@ public class WalletService {
 
 
     public boolean rewardSmartSwap(Long userId, Double amount) {
+        if (amount == null || amount <= 0) {
+            return false;
+        }
         Optional<Wallet> optionalWallet = walletRepository.findByUser_UserId(userId);
 
         if (optionalWallet.isPresent()) {
             Wallet wallet = optionalWallet.get();
-            wallet.setBalance(wallet.getBalance() + amount);
+            wallet.setBalance(round2(wallet.getBalance() + amount));
             walletRepository.save(wallet);
-            Transaction transaction = new Transaction(wallet, LocalDateTime.now(), "مكافأة التبادل الذكي", "مكافأة", amount);
+            Transaction transaction = new Transaction(wallet, LocalDateTime.now(), "مكافأة التبادل الذكي", "مكافأة", round2(amount));
             transactionRepository.save(transaction);
             return true;
         }

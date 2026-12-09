@@ -23,7 +23,6 @@
   const BASE = window.location.protocol === 'file:' ? 'http://localhost:8080' : '';
 
   const SESSIONS_KEY = 'fbsu-backend-sessions';
-  const GATE_KEY = 'fbsu-backend-gate';
   const SESSION_MS = 12 * 3600000;
   const LECTURE_MS = P.lectureMinutes * 60000;
   const EARLY_ENTRY_MS = 30 * 60000;
@@ -150,8 +149,11 @@
     return u.userId;
   }
 
-  const gateLog = () => readJson(GATE_KEY, []);
-  const openEntry = (bookingId) => gateLog().find((g) => g.bookingId === bookingId && !g.outAt);
+  async function fetchGateLog() {
+    const list = await http('GET', '/api/gate/log').catch(() => []);
+    return Array.isArray(list) ? list.slice(0, 500) : [];
+  }
+  const openEntryIn = (log, bookingId) => log.find((g) => g.bookingId === bookingId && !g.outAt);
 
   /* ------------------------------------------- catalogue: data.js ↔ backend ids */
 
@@ -204,7 +206,7 @@
   const bookingEnd = (b) => toDate(b.date, b.time).getTime() + b.duration * 60000;
   const isUpcoming = (b) => b.status === 'confirmed' && bookingEnd(b) > Date.now();
 
-  function toScreen(b, c) {
+  function toScreen(b, c, log = []) {
     const base = {
       id: `BK-${b.bookingId}`, date: b.date, time: b.timeSlot || '00:00', duration: b.durationInMinutes || 0,
       cost: b.cost || 0, status: b.status === false ? 'cancelled' : 'confirmed',
@@ -222,7 +224,7 @@
         plate, location: `قطاع ${sector.id} — ${sector.name}`,
         shared: Boolean(b.shared), fromSwap: Boolean(b.fromSwap),
         pass: `FBSU-P2|BK-${b.bookingId}|${b.barcode || ''}`,
-        inside: Boolean(openEntry(`BK-${b.bookingId}`))
+        inside: Boolean(openEntryIn(log, `BK-${b.bookingId}`))
       };
     }
     if (b.tutor) {
@@ -270,12 +272,13 @@
 
   async function stateFor(s) {
     const c = await catalog();
-    const [me, balance, txns, all, tuitions] = await Promise.all([
+    const [me, balance, txns, all, tuitions, log] = await Promise.all([
       currentUser(s),
       http('GET', `/api/wallet/${s.userId}/balance`).catch(() => 0),
       http('GET', `/api/wallet/${s.userId}/transactions`).catch(() => []),
       http('GET', '/api/bookings'),
-      http('GET', `/api/tuitions/user/${s.userId}`).catch(() => [])
+      http('GET', `/api/tuitions/user/${s.userId}`).catch(() => []),
+      fetchGateLog()
     ]);
 
     const bookings = [];
@@ -283,7 +286,7 @@
     const today = iso(new Date());
     const baysToday = {}; // bay → active bookings of other people today
     for (const raw of all) {
-      const b = toScreen(raw, c);
+      const b = toScreen(raw, c, log);
       if (!b) continue;
       if (b.ownerId === s.userId) { bookings.push(b); continue; }
       // A faculty member sees the office-hours appointments students booked with them, and may cancel them.
@@ -344,7 +347,7 @@
     return {
       role: s.role, username: s.username, name: me.name || s.name, config: { demo: true },
       ...(wallet ? await stateFor(s) : {}),
-      ...(s.role !== 'student' ? { gateLog: gateLog().sort((a, b) => b.inAt - a.inAt).slice(0, 500) } : {}),
+      ...(s.role !== 'student' ? { gateLog: await fetchGateLog() } : {}),
       ...(s.role === 'admin' ? { users: await userList() } : {})
     };
   }
@@ -398,11 +401,12 @@
     },
 
     async cancel(s, body) {
-      if (gateLog().some((g) => g.bookingId === body.id)) {
+      const log = await fetchGateLog();
+      if (log.some((g) => g.bookingId === body.id)) {
         throw new Fail(400, 'استُخدم هذا الحجز عند البوابة، فلا يمكن إلغاؤه واسترداد مبلغه.');
       }
       const saved = await http('PUT', `/api/bookings/${backendNumber(body.id)}/cancel?userId=${s.userId}`);
-      return toScreen(saved, await catalog());
+      return toScreen(saved, await catalog(), log);
     },
 
     async 'share-spot'(s, body) {
@@ -461,9 +465,9 @@
     return { b, user: saved.user };
   }
 
-  function gateInfo({ b, user }) {
+  function gateInfo({ b, user }, log) {
     const now = Date.now();
-    const entry = openEntry(b.id);
+    const entry = openEntryIn(log, b.id);
     const start = toDate(b.date, b.time).getTime();
     let status;
     if (entry) status = { kind: 'inside', inAt: entry.inAt, ot: overtime(entry.paidUntil, now) };
@@ -479,8 +483,6 @@
   }
 
   /* ------------------------------------------------------------------- routes */
-
-  const sortedGateLog = () => gateLog().sort((a, b) => b.inAt - a.inAt).slice(0, 500);
 
   const ROUTES = {
     async 'POST /api/login'(body) {
@@ -510,29 +512,30 @@
 
     async 'POST /api/gate/lookup'(body, token) {
       auth(token, ['guard', 'admin']);
-      return gateInfo(await findParking(body.code));
+      const [found, log] = await Promise.all([findParking(body.code), fetchGateLog()]);
+      return gateInfo(found, log);
     },
 
     async 'POST /api/gate/in'(body, token) {
       const guard = auth(token, ['guard', 'admin']);
-      const found = await findParking(body.bookingId);
-      const info = gateInfo(found);
+      const [found, log] = await Promise.all([findParking(body.bookingId), fetchGateLog()]);
+      const info = gateInfo(found, log);
       if (info.status.kind !== 'ok') throw new Fail(409, 'لا يُسمح بالدخول بهذا التصريح.');
-      const log = gateLog();
-      log.push({
-        id: `GT-${Date.now()}`, bookingId: found.b.id, spot: info.pass.spot, sid: info.pass.sid, name: info.pass.name,
-        plate: info.pass.plate, userId: found.user.userId, paidUntil: bookingEnd(found.b), inAt: Date.now(), outAt: null,
-        guardIn: guard.name, guardOut: null, extra: 0
+      const bookingNum = backendNumber(found.b.id);
+      await http('POST', `/api/gate/entries?bookingNum=${bookingNum}`, {
+        bookingId: found.b.id, spot: info.pass.spot, sid: info.pass.sid, name: info.pass.name,
+        plate: info.pass.plate, userId: found.user.userId, paidUntil: bookingEnd(found.b),
+        inAt: Date.now(), guardIn: guard.name
       });
-      writeJson(GATE_KEY, log);
-      return { info: gateInfo(found), gateLog: sortedGateLog() };
+      const updatedLog = await fetchGateLog();
+      return { info: gateInfo(found, updatedLog), gateLog: updatedLog };
     },
 
     async 'POST /api/gate/out'(body, token) {
       const guard = auth(token, ['guard', 'admin']);
       const id = text(body.bookingId, 20);
-      const log = gateLog();
-      const entry = log.find((g) => g.bookingId === id && !g.outAt);
+      const log = await fetchGateLog();
+      const entry = openEntryIn(log, id);
       if (!entry) throw new Fail(409, 'لا يوجد دخول مسجّل لهذا الحجز.');
       const now = Date.now();
       const ot = overtime(entry.paidUntil, now);
@@ -545,14 +548,12 @@
           unpaid = e.message;
         }
       }
-      // The car leaves either way: the guard must not keep it inside because a wallet is short.
-      entry.outAt = now;
-      entry.guardOut = guard.name;
-      entry.extra = unpaid ? 0 : ot.cost;
-      entry.unpaid = unpaid ? ot.cost : 0;
-      writeJson(GATE_KEY, log);
+      await http('PUT', '/api/gate/entries/exit', {
+        bookingId: id, guardOut: guard.name,
+        extra: unpaid ? 0 : ot.cost, unpaid: unpaid ? ot.cost : 0
+      });
       if (unpaid) throw new Fail(400, `سُجّل الخروج، لكن تعذّر خصم رسوم تجاوز المدة (${ot.cost} ر.س): ${unpaid}`);
-      return { ot, gateLog: sortedGateLog() };
+      return { ot, gateLog: await fetchGateLog() };
     },
 
     // Admin: adds the user to the backend (and a wallet for anyone who is not a guard).

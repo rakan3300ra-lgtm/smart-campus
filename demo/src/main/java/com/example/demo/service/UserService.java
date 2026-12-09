@@ -22,6 +22,15 @@ public class UserService {
         if (user.getUniversityId() == null || user.getUniversityId().isBlank()) {
             throw new RuntimeException("يجب إدخال الرقم الجامعي.");
         }
+        String uniId = user.getUniversityId().trim();
+        if (userRepository.existsByUniversityId(uniId)) {
+            throw new RuntimeException("هذا الرقم الجامعي مسجّل مسبقاً.");
+        }
+        user.setUniversityId(uniId);
+        if (user.getName() == null || user.getName().isBlank()) {
+            throw new RuntimeException("يجب إدخال الاسم.");
+        }
+        user.setName(user.getName().trim());
 
         // اذا ما ارسل كلمة سر تصير كلمة السر الرقم الوطني (افتراضيه لاول دخول)
         // واذا ارسلها لازم تكون 8 خانات او اكثر

@@ -206,7 +206,7 @@ public class BookingService {
                 throw new RuntimeException("هذا الموقف مخصص لأعضاء هيئة التدريس.");
             }
 
-            if (booking.getDate() == null || booking.getDurationInMinutes() == null) {
+            if (booking.getDate() == null || booking.getDurationInMinutes() == null || booking.getDurationInMinutes() <= 0) {
                 throw new RuntimeException("يجب تحديد تاريخ الحجز ومدته.");
             }
             if ("MAINTENANCE".equals(realSpace.getStatus())) {
@@ -236,7 +236,7 @@ public class BookingService {
             // التكلفة: مواقف التبادل عليها خصم ساعة
             double cost = calculateParkingCost(booking.getDurationInMinutes());
             if (isSwap) {
-                cost = Math.max(0, cost - PARKING_RATE);
+                cost = Math.round(Math.max(0, cost - PARKING_RATE) * 100.0) / 100.0;
             }
 
             // التكلفة يحسبها السيرفر بنفسه ولا ياخذها من الطلب، عشان ما يقدر الطالب يرسل cost: 0 ويحجز ببلاش
@@ -272,7 +272,7 @@ public class BookingService {
         if (cost > PARKING_DAILY_CAP) {
             return PARKING_DAILY_CAP;
         }
-        return cost;
+        return Math.round(cost * 100.0) / 100.0;
     }
 
     public List<Booking> getUserBookings(Long userId) {
@@ -305,6 +305,10 @@ public class BookingService {
         }
         if (booking.getDate() != null && booking.getDate().isBefore(LocalDate.now())) {
             throw new RuntimeException("لا يمكن إلغاء حجز منتهٍ.");
+        }
+
+        if (Boolean.TRUE.equals(booking.isScannedBySecurity())) {
+            throw new RuntimeException("استُخدم هذا الحجز عند البوابة، فلا يمكن إلغاؤه واسترداد مبلغه.");
         }
 
         // الحجز المعروض للتبادل ما ينلغى، لانه لو انلغى ياخذ المكافأة ويسترد فلوسه بعد، ويربح ببلاش

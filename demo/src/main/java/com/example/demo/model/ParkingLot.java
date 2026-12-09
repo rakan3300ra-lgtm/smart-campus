@@ -61,7 +61,7 @@ public class ParkingLot {
     }
 
     @JsonManagedReference
-    @OneToMany(mappedBy = "parkingLot", cascade = CascadeType.ALL)
+    @OneToMany(mappedBy = "parkingLot", cascade = CascadeType.ALL, fetch = FetchType.EAGER)
     private List<ParkingSpace> spaces;
 
     public List<ParkingSpace> getSpaces() {
